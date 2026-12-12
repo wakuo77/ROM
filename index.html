@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ROM測定 暗記カード</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    /* 3Dフリップアニメーション用スタイル */
+    .perspective-1000 {
+      perspective: 1000px;
+    }
+    .transform-style-3d {
+      transform-style: preserve-3d;
+    }
+    .backface-hidden {
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+    .rotate-y-180 {
+      transform: rotateY(180deg);
+    }
+    .card-transition {
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col select-none">
+
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 px-4 py-3 sticky top-0 z-20 shadow-sm">
+    <div class="max-w-lg mx-auto flex items-center justify-between">
+      <div>
+        <h1 class="text-base font-bold tracking-tight text-slate-900">ROM測定 暗記カード</h1>
+        <p class="text-[11px] text-slate-500">検査肢位・基本軸・移動軸・参考可動域</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-open-list" class="px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 text-slate-700 active:bg-slate-200 transition">
+          一覧 (<span id="total-count-badge">0</span>)
+        </button>
+        <button id="btn-open-import" class="px-3 py-2 text-xs font-semibold rounded-lg bg-blue-600 text-white active:bg-blue-700 shadow-sm transition">
+          データ追加
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メイン学習エリア -->
+  <main class="flex-1 flex flex-col max-w-lg w-full mx-auto px-4 pt-3 pb-6 justify-between">
+
+    <!-- フィルター＆シャッフルコントロール -->
+    <div class="space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <!-- モード切替タブ -->
+        <div class="inline-flex rounded-lg bg-slate-200/80 p-1 text-xs font-semibold">
+          <button id="filter-unmastered" class="px-3 py-1.5 rounded-md bg-white text-slate-900 shadow-sm transition">
+            未習得のみ (<span id="unmastered-count">0</span>)
+          </button>
+          <button id="filter-all" class="px-3 py-1.5 rounded-md text-slate-600 transition">
+            すべて (<span id="all-count">0</span>)
+          </button>
+        </div>
+
+        <!-- シャッフルボタン -->
+        <button id="btn-shuffle" class="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 active:bg-slate-50 shadow-sm transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+          </svg>
+          シャッフル
+        </button>
+      </div>
+
+      <!-- 進捗バー -->
+      <div class="space-y-1">
+        <div class="flex justify-between text-xs font-semibold text-slate-600">
+          <span id="progress-label">1 / 4</span>
+          <span id="mastery-rate" class="text-emerald-600">習得率: 0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-blue-600 transition-all duration-300" style="width: 25%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- フラッシュカード本体（タップまたは左右スワイプで操作） -->
+    <div id="card-stage" class="my-4 flex-1 flex items-center justify-center min-h-[340px] max-h-[460px] perspective-1000 relative">
+      
+      <!-- 学習完了 / カード0件時の表示 -->
+      <div id="empty-state" class="hidden w-full bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-sm space-y-4">
+        <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto font-bold text-sm">
+          完了
+        </div>
+        <div class="space-y-1">
+          <h2 id="empty-title" class="text-base font-bold text-slate-900">未習得のカードはありません</h2>
+          <p id="empty-desc" class="text-xs text-slate-500 leading-relaxed">すべてのカードを「覚えた」に分類済みです。「すべて」タブに切り替えるか、新しいデータを追加してください。</p>
+        </div>
+        <div class="flex flex-col gap-2 pt-2">
+          <button id="btn-show-all-from-empty" class="w-full py-3 rounded-xl bg-slate-900 text-white text-xs font-bold active:bg-slate-800">
+            すべてのカードを表示する
+          </button>
+          <button id="btn-reset-mastery" class="w-full py-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold active:bg-slate-200">
+            習得状況をすべてリセット
+          </button>
+        </div>
+      </div>
+
+      <!-- 3Dカードコンテナ -->
+      <div id="flashcard" class="w-full h-full min-h-[340px] relative transform-style-3d card-transition cursor-pointer">
+        
+        <!-- 表面（運動名） -->
+        <div class="absolute inset-0 w-full h-full bg-white rounded-2xl border border-slate-200 shadow-md backface-hidden flex flex-col justify-between p-6">
+          <div class="flex items-center justify-between">
+            <span class="px-2.5 py-1 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold tracking-wider">表面 / 運動名</span>
+            <span id="card-status-front" class="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">未習得</span>
+          </div>
+
+          <div class="my-auto text-center px-2">
+            <p id="card-front-text" class="text-2xl sm:text-3xl font-bold text-slate-900 leading-snug tracking-tight">
+              肩甲帯屈曲
+            </p>
+          </div>
+
+          <div class="text-center">
+            <span class="text-xs font-medium text-slate-400">タップして裏面（4項目）を表示</span>
+          </div>
+        </div>
+
+        <!-- 裏面（4項目） -->
+        <div class="absolute inset-0 w-full h-full bg-white rounded-2xl border-2 border-blue-600/20 shadow-md backface-hidden rotate-y-180 flex flex-col justify-between p-5 overflow-y-auto">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-2">
+            <span id="card-back-title" class="text-sm font-bold text-blue-700 truncate pr-2">肩甲帯屈曲</span>
+            <span class="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold shrink-0">裏面 / 測定基準</span>
+          </div>
+
+          <div class="space-y-2.5 my-auto text-left">
+            <!-- 1. 検査肢位 -->
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+              <div class="text-[11px] font-bold text-slate-500 mb-0.5">検査肢位</div>
+              <div id="val-position" class="text-sm font-bold text-slate-900">座位</div>
+            </div>
+
+            <!-- 2. 基本軸 -->
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+              <div class="text-[11px] font-bold text-slate-500 mb-0.5">基本軸</div>
+              <div id="val-basic" class="text-sm font-bold text-slate-900 leading-snug">両側の肩峰を結ぶ線</div>
+            </div>
+
+            <!-- 3. 移動軸 -->
+            <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
+              <div class="text-[11px] font-bold text-slate-500 mb-0.5">移動軸</div>
+              <div id="val-moving" class="text-sm font-bold text-slate-900 leading-snug">頭頂と肩峰を結ぶ線</div>
+            </div>
+
+            <!-- 4. 参考可動域 -->
+            <div class="bg-blue-50/70 rounded-xl p-2.5 border border-blue-200/70 flex items-center justify-between">
+              <span class="text-xs font-bold text-blue-800">参考可動域</span>
+              <span id="val-rom" class="text-lg font-bold text-blue-700">20°</span>
+            </div>
+          </div>
+
+          <div class="text-center pt-2">
+            <span class="text-[11px] font-medium text-slate-400">タップして表面に戻る</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 下部操作ボタン群 -->
+    <div id="controls-area" class="space-y-2.5">
+      <!-- 習得判定ボタン -->
+      <div class="grid grid-cols-2 gap-3">
+        <button id="btn-again" class="py-3.5 px-4 rounded-xl bg-white border-2 border-amber-500 text-amber-700 font-bold text-sm active:bg-amber-50 shadow-sm transition">
+          もう一度
+        </button>
+        <button id="btn-mastered" class="py-3.5 px-4 rounded-xl bg-emerald-600 text-white font-bold text-sm active:bg-emerald-700 shadow-sm transition">
+          覚えた
+        </button>
+      </div>
+
+      <!-- 前後ナビゲーション -->
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button id="btn-prev" class="py-2.5 rounded-xl bg-slate-200/80 text-slate-700 font-semibold text-xs active:bg-slate-300 transition">
+          前へ
+        </button>
+        <button id="btn-flip" class="py-2.5 rounded-xl bg-slate-800 text-white font-semibold text-xs active:bg-slate-900 transition">
+          めくる
+        </button>
+        <button id="btn-next" class="py-2.5 rounded-xl bg-slate-200/80 text-slate-700 font-semibold text-xs active:bg-slate-300 transition">
+          次へ
+        </button>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- トースト通知（alert代替） -->
+  <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50 whitespace-nowrap">
+    通知メッセージ
+  </div>
+
+  <!-- モーダル1: データ追加・一括インポート -->
+  <div id="modal-import" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <!-- モーダルヘッダー -->
+      <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-sm font-bold text-slate-900">データ追加・一括インポート</h2>
+        <button id="btn-close-import" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-200">
+          閉じる
+        </button>
+      </div>
+
+      <!-- モーダル内タブ -->
+      <div class="grid grid-cols-2 border-b border-slate-200 text-xs font-bold bg-white">
+        <button id="tab-bulk" class="py-3 border-b-2 border-blue-600 text-blue-600">
+          AI抽出データ一括登録
+        </button>
+        <button id="tab-single" class="py-3 border-b-2 border-transparent text-slate-500">
+          1件ずつ手動追加
+        </button>
+      </div>
+
+      <!-- モーダルコンテンツ -->
+      <div class="p-4 overflow-y-auto space-y-4 flex-1">
+        
+        <!-- タブA: 一括インポート（AIプロンプトコピー + JSON/CSV貼り付け） -->
+        <div id="panel-bulk" class="space-y-4">
+          <div class="bg-blue-50 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-blue-900">手順1: AI画像読み取り用指示文をコピー</span>
+            </div>
+            <p class="text-[11px] text-blue-800 leading-relaxed">
+              資料写真を複数枚まとめてAI（Gemini等）にアップロードし、以下のプロンプトを送信すると、そのまま貼り付け可能なJSONデータが出力されます。
+            </p>
+            <button id="btn-copy-prompt" class="w-full py-2.5 px-3 rounded-lg bg-blue-600 text-white text-xs font-bold active:bg-blue-700 shadow-sm transition">
+              AI抽出用プロンプトをコピー
+            </button>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label for="bulk-input" class="text-xs font-bold text-slate-800">手順2: JSON または CSV を貼り付け</label>
+              <button id="btn-paste-sample" class="text-[11px] font-semibold text-blue-600 underline">書式例を入力</button>
+            </div>
+            <textarea id="bulk-input" rows="6" placeholder='[
+  {
+    "movement": "肩甲帯屈曲",
+    "position": "座位",
+    "basicAxis": "両側の肩峰を結ぶ線",
+    "movingAxis": "頭頂と肩峰を結ぶ線",
+    "rom": "20°"
+  }
+]' class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:border-blue-600"></textarea>
+            <p class="text-[11px] text-slate-500">
+              ※CSV形式（運動名,検査肢位,基本軸,移動軸,参考可動域）の1行1データ貼り付けにも対応しています。
+            </p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <button id="btn-import-append" class="py-3 rounded-xl bg-slate-900 text-white text-xs font-bold active:bg-slate-800">
+              既存データに追加
+            </button>
+            <button id="btn-import-overwrite" class="py-3 rounded-xl bg-rose-600 text-white text-xs font-bold active:bg-rose-700">
+              上書きして置換
+            </button>
+          </div>
+        </div>
+
+        <!-- タブB: 手動1件追加 -->
+        <form id="panel-single" class="hidden space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">運動名（表面）</label>
+            <input type="text" id="in-movement" required placeholder="例: 肩甲帯屈曲" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">検査肢位</label>
+            <input type="text" id="in-position" required placeholder="例: 座位" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">基本軸</label>
+            <input type="text" id="in-basic" required placeholder="例: 両側の肩峰を結ぶ線" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">移動軸</label>
+            <input type="text" id="in-moving" required placeholder="例: 頭頂と肩峰を結ぶ線" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">参考可動域</label>
+            <input type="text" id="in-rom" required placeholder="例: 20°" class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600">
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-blue-600 text-white text-xs font-bold active:bg-blue-700 mt-2">
+            このカードを追加する
+          </button>
+        </form>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2: カード一覧・バックアップ管理 -->
+  <div id="modal-list" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 hidden flex items-end sm:items-center justify-center">
+    <div class="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <h2 class="text-sm font-bold text-slate-900">登録カード一覧・管理</h2>
+        <button id="btn-close-list" class="px-2.5 py-1 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-200">
+          閉じる
+        </button>
+      </div>
+
+      <!-- データ管理アクション -->
+      <div class="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2">
+        <button id="btn-export-json" class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-700 active:bg-slate-50">
+          全データをJSONコピー
+        </button>
+        <button id="btn-clear-all" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 active:bg-rose-100">
+          全削除
+        </button>
+      </div>
+
+      <!-- リスト本体 -->
+      <div id="card-list-container" class="p-4 overflow-y-auto space-y-2.5 flex-1">
+        <!-- JSで動的生成 -->
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ROM測定 暗記カードアプリケーション
+     * ローカルストレージ永続化・一括JSON/CSVインポート・スワイプ操作対応
+     */
+
+    const STORAGE_KEY = 'rom_flashcards_data_v1';
+
+    // 初期データ（ユーザー画像から抽出したデータ＋動作確認用サンプル）
+    const DEFAULT_CARDS = [
+      {
+        id: 'init-1',
+        movement: '肩甲帯屈曲',
+        position: '座位',
+        basicAxis: '両側の肩峰を結ぶ線',
+        movingAxis: '頭頂と肩峰を結ぶ線',
+        rom: '20°',
+        mastered: false
+      },
+      {
+        id: 'init-2',
+        movement: '肩甲帯伸展（サンプル）',
+        position: '座位',
+        basicAxis: '両側の肩峰を結ぶ線',
+        movingAxis: '頭頂と肩峰を結ぶ線',
+        rom: '20°',
+        mastered: false
+      },
+      {
+        id: 'init-3',
+        movement: '肩関節屈曲（サンプル）',
+        position: '座位または立位',
+        basicAxis: '肩峰を通る床への垂直線（体幹と平行な線）',
+        movingAxis: '上腕骨（肩峰と上腕骨外側上顆を結ぶ線）',
+        rom: '180°',
+        mastered: false
+      }
+    ];
+
+    // AI抽出用プロンプトテンプレート
+    const AI_EXTRACTION_PROMPT = `添付した参考資料の画像すべてから、関節可動域（ROM）測定の項目を抽出し、以下のJSON配列形式のみを出力してください。余計な解説文やマークダウン以外のテキストは不要です。
+
+[
+  {
+    "movement": "運動名（例：肩甲帯屈曲）",
+    "position": "検査肢位",
+    "basicAxis": "基本軸",
+    "movingAxis": "移動軸",
+    "rom": "参考可動域（例：20°）"
+  }
+]`;
+
+    // アプリケーション状態
+    let cards = [];
+    let filterMode = 'unmastered'; // 'unmastered' | 'all'
+    let currentIndex = 0;
+    let isFlipped = false;
+
+    // スワイプ検知用座標
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    // DOM要素キャッシュ
+    const elFlashcard = document.getElementById('flashcard');
+    const elEmptyState = document.getElementById('empty-state');
+    const elControlsArea = document.getElementById('controls-area');
+    const elFrontText = document.getElementById('card-front-text');
+    const elStatusFront = document.getElementById('card-status-front');
+    const elBackTitle = document.getElementById('card-back-title');
+    const elValPosition = document.getElementById('val-position');
+    const elValBasic = document.getElementById('val-basic');
+    const elValMoving = document.getElementById('val-moving');
+    const elValRom = document.getElementById('val-rom');
+
+    const elProgressLabel = document.getElementById('progress-label');
+    const elMasteryRate = document.getElementById('mastery-rate');
+    const elProgressBar = document.getElementById('progress-bar');
+    const elUnmasteredCount = document.getElementById('unmastered-count');
+    const elAllCount = document.getElementById('all-count');
+    const elTotalBadge = document.getElementById('total-count-badge');
+
+    // 初期化処理
+    function init() {
+      loadCards();
+      bindEvents();
+      render();
+    }
+
+    // データ読み込み
+    function loadCards() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            cards = parsed;
+            return;
+          }
+        }
+      } catch (e) {
+        console.error('ストレージ読み込みエラー:', e);
+      }
+      cards = [...DEFAULT_CARDS];
+      saveCards();
+    }
+
+    // データ保存
+    function saveCards() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+      } catch (e) {
+        showToast('データの保存に失敗しました');
+      }
+    }
+
+    // 表示対象カードの取得
+    function getVisibleCards() {
+      if (filterMode === 'unmastered') {
+        return cards.filter(c => !c.mastered);
+      }
+      return cards;
+    }
+
+    // 画面描画
+    function render() {
+      const total = cards.length;
+      const masteredCount = cards.filter(c => c.mastered).length;
+      const unmasteredCount = total - masteredCount;
+      const visible = getVisibleCards();
+
+      // カウント更新
+      elUnmasteredCount.textContent = unmasteredCount;
+      elAllCount.textContent = total;
+      elTotalBadge.textContent = total;
+
+      const rate = total === 0 ? 0 : Math.round((masteredCount / total) * 100);
+      elMasteryRate.textContent = `習得率: ${rate}%`;
+
+      // タブスタイル更新
+      const tabUnmastered = document.getElementById('filter-unmastered');
+      const tabAll = document.getElementById('filter-all');
+      if (filterMode === 'unmastered') {
+        tabUnmastered.className = 'px-3 py-1.5 rounded-md bg-white text-slate-900 shadow-sm transition';
+        tabAll.className = 'px-3 py-1.5 rounded-md text-slate-600 transition';
+      } else {
+        tabAll.className = 'px-3 py-1.5 rounded-md bg-white text-slate-900 shadow-sm transition';
+        tabUnmastered.className = 'px-3 py-1.5 rounded-md text-slate-600 transition';
+      }
+
+      // カード0件時の制御
+      if (visible.length === 0) {
+        elFlashcard.classList.add('hidden');
+        elControlsArea.classList.add('hidden');
+        elEmptyState.classList.remove('hidden');
+
+        elProgressLabel.textContent = '0 / 0';
+        elProgressBar.style.width = '0%';
+
+        const emptyTitle = document.getElementById('empty-title');
+        const emptyDesc = document.getElementById('empty-desc');
+        const btnShowAll = document.getElementById('btn-show-all-from-empty');
+        const btnReset = document.getElementById('btn-reset-mastery');
+
+        if (total === 0) {
+          emptyTitle.textContent = 'カードが登録されていません';
+          emptyDesc.textContent = '右上の「データ追加」から、資料の抽出データを登録してください。';
+          btnShowAll.classList.add('hidden');
+          btnReset.classList.add('hidden');
+        } else {
+          emptyTitle.textContent = '未習得のカードはありません';
+          emptyDesc.textContent = 'すべてのカードを「覚えた」に分類済みです。';
+          btnShowAll.classList.remove('hidden');
+          btnReset.classList.remove('hidden');
+        }
+        return;
+      }
+
+      // 通常表示
+      elFlashcard.classList.remove('hidden');
+      elControlsArea.classList.remove('hidden');
+      elEmptyState.classList.add('hidden');
+
+      if (currentIndex >= visible.length) {
+        currentIndex = visible.length - 1;
+      }
+      if (currentIndex < 0) {
+        currentIndex = 0;
+      }
+
+      const card = visible[currentIndex];
+
+      // 進捗バー
+      elProgressLabel.textContent = `${currentIndex + 1} / ${visible.length}`;
+      const progressPct = ((currentIndex + 1) / visible.length) * 100;
+      elProgressBar.style.width = `${progressPct}%`;
+
+      // カード表裏テキスト反映
+      elFrontText.textContent = card.movement;
+      elBackTitle.textContent = card.movement;
+      elValPosition.textContent = card.position || '—';
+      elValBasic.textContent = card.basicAxis || '—';
+      elValMoving.textContent = card.movingAxis || '—';
+      elValRom.textContent = card.rom || '—';
+
+      // 習得ステータスバッジ
+      if (card.mastered) {
+        elStatusFront.textContent = '習得済み';
+        elStatusFront.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+      } else {
+        elStatusFront.textContent = '未習得';
+        elStatusFront.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200';
+      }
+
+      // フリップ状態反映
+      if (isFlipped) {
+        elFlashcard.classList.add('rotate-y-180');
+      } else {
+        elFlashcard.classList.remove('rotate-y-180');
+      }
+    }
+
+    // カードをめくる
+    function flipCard() {
+      isFlipped = !isFlipped;
+      if (isFlipped) {
+        elFlashcard.classList.add('rotate-y-180');
+      } else {
+        elFlashcard.classList.remove('rotate-y-180');
+      }
+    }
+
+    // 次のカードへ
+    function nextCard() {
+      const visible = getVisibleCards();
+      if (visible.length <= 1) {
+        isFlipped = false;
+        render();
+        return;
+      }
+      isFlipped = false;
+      currentIndex = (currentIndex + 1) % visible.length;
+      render();
+    }
+
+    // 前のカードへ
+    function prevCard() {
+      const visible = getVisibleCards();
+      if (visible.length <= 1) {
+        isFlipped = false;
+        render();
+        return;
+      }
+      isFlipped = false;
+      currentIndex = (currentIndex - 1 + visible.length) % visible.length;
+      render();
+    }
+
+    // 習得ステータス変更（「覚えた」/「もう一度」）
+    function markCurrentCard(mastered) {
+      const visible = getVisibleCards();
+      if (visible.length === 0) return;
+
+      const targetCard = visible[currentIndex];
+      const idx = cards.findIndex(c => c.id === targetCard.id);
+      if (idx !== -1) {
+        cards[idx].mastered = mastered;
+        saveCards();
+      }
+
+      isFlipped = false;
+      if (filterMode === 'unmastered' && mastered) {
+        // 未習得フィルター時は配列長が減るため同じindexを維持（末尾なら調整）
+        render();
+      } else {
+        nextCard();
+      }
+    }
+
+    // シャッフル（Fisher-Yates）
+    function shuffleCards() {
+      for (let i = cards.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [cards[i], cards[j]] = [cards[j], cards[i]];
+      }
+      currentIndex = 0;
+      isFlipped = false;
+      saveCards();
+      render();
+      showToast('カードをシャッフルしました');
+    }
+
+    // 一括インポートデータのパース処理（JSONおよびCSV対応）
+    function parseImportData(rawText) {
+      const trimmed = rawText.trim();
+      if (!trimmed) throw new Error('データが入力されていません');
+
+      // マークダウンのコードブロック記号を除去
+      const cleaned = trimmed.replace(/^```(?:json|csv)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+      // 1. JSON配列またはオブジェクトとしてのパースを試行
+      if (cleaned.startsWith('[') || cleaned.startsWith('{')) {
+        const parsed = JSON.parse(cleaned);
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        return arr.map((item, idx) => {
+          const movement = item.movement || item['運動名'] || item.front || '';
+          const position = item.position || item['検査肢位'] || '';
+          const basicAxis = item.basicAxis || item['基本軸'] || '';
+          const movingAxis = item.movingAxis || item['移動軸'] || '';
+          const rom = item.rom || item['参考可動域'] || '';
+
+          if (!movement) {
+            throw new Error(`${idx + 1}件目の運動名が空です`);
+          }
+          return {
+            id: `card-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            movement: String(movement).trim(),
+            position: String(position).trim(),
+            basicAxis: String(basicAxis).trim(),
+            movingAxis: String(movingAxis).trim(),
+            rom: String(rom).trim(),
+            mastered: false
+          };
+        });
+      }
+
+      // 2. CSV形式としてのパース（運動名,検査肢位,基本軸,移動軸,参考可動域）
+      const lines = cleaned.split(/\r?\n/).filter(l => l.trim() !== '');
+      const result = [];
+      lines.forEach((line, idx) => {
+        const cols = line.split(',').map(c => c.trim().replace(/^["']|["']$/g, ''));
+        if (cols.length < 2) return;
+        // ヘッダー行スキップ
+        if (idx === 0 && (cols[0] === '運動名' || cols[0].toLowerCase() === 'movement')) return;
+
+        result.push({
+          id: `card-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          movement: cols[0] || '',
+          position: cols[1] || '',
+          basicAxis: cols[2] || '',
+          movingAxis: cols[3] || '',
+          rom: cols[4] || '',
+          mastered: false
+        });
+      });
+
+      if (result.length === 0) {
+        throw new Error('有効なデータ形式として認識できませんでした');
+      }
+      return result;
+    }
+
+    // クリップボードコピー（iFrame互換フォールバック付き）
+    function copyToClipboard(text, successMsg) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+      } catch (err) {
+        showToast('コピーに失敗しました');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    // トースト表示
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0');
+      }, 2200);
+    }
+
+    // カード一覧モーダルの描画
+    function renderCardList() {
+      const container = document.getElementById('card-list-container');
+      container.innerHTML = '';
+
+      if (cards.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-500 text-center py-8">登録されているカードはありません。</p>';
+        return;
+      }
+
+      cards.forEach((card, index) => {
+        const item = document.createElement('div');
+        item.className = 'p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3';
+        item.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(card.movement)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${card.mastered ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
+                ${card.mastered ? '習得済' : '未習得'}
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-500 truncate">
+              肢位: ${escapeHtml(card.position)} / 可動域: ${escapeHtml(card.rom)}
+            </p>
+          </div>
+          <button data-del-id="${card.id}" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-rose-600 text-xs font-bold active:bg-rose-50 shrink-0">
+            削除
+          </button>
+        `;
+        container.appendChild(item);
+      });
+
+      // 個別削除イベント
+      container.querySelectorAll('[data-del-id]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const id = e.currentTarget.getAttribute('data-del-id');
+          cards = cards.filter(c => c.id !== id);
+          saveCards();
+          renderCardList();
+          render();
+          showToast('カードを削除しました');
+        });
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // イベントバインディング
+    function bindEvents() {
+      // カードタップでフリップ
+      elFlashcard.addEventListener('click', flipCard);
+
+      // スワイプ操作（左右スワイプでカード移動）
+      const stage = document.getElementById('card-stage');
+      stage.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+        touchStartY = e.changedTouches[0].screenY;
+      }, { passive: true });
+
+      stage.addEventListener('touchend', (e) => {
+        const dx = e.changedTouches[0].screenX - touchStartX;
+        const dy = e.changedTouches[0].screenY - touchStartY;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          if (dx < 0) {
+            nextCard();
+          } else {
+            prevCard();
+          }
+        }
+      }, { passive: true });
+
+      // 操作ボタン
+      document.getElementById('btn-flip').addEventListener('click', flipCard);
+      document.getElementById('btn-next').addEventListener('click', nextCard);
+      document.getElementById('btn-prev').addEventListener('click', prevCard);
+      document.getElementById('btn-mastered').addEventListener('click', () => markCurrentCard(true));
+      document.getElementById('btn-again').addEventListener('click', () => markCurrentCard(false));
+      document.getElementById('btn-shuffle').addEventListener('click', shuffleCards);
+
+      // フィルター切替
+      document.getElementById('filter-unmastered').addEventListener('click', () => {
+        filterMode = 'unmastered';
+        currentIndex = 0;
+        isFlipped = false;
+        render();
+      });
+
+      document.getElementById('filter-all').addEventListener('click', () => {
+        filterMode = 'all';
+        currentIndex = 0;
+        isFlipped = false;
+        render();
+      });
+
+      // 完了画面ボタン
+      document.getElementById('btn-show-all-from-empty').addEventListener('click', () => {
+        filterMode = 'all';
+        currentIndex = 0;
+        isFlipped = false;
+        render();
+      });
+
+      document.getElementById('btn-reset-mastery').addEventListener('click', () => {
+        cards.forEach(c => c.mastered = false);
+        saveCards();
+        filterMode = 'unmastered';
+        currentIndex = 0;
+        isFlipped = false;
+        render();
+        showToast('すべて未習得にリセットしました');
+      });
+
+      // インポートモーダル開閉
+      const modalImport = document.getElementById('modal-import');
+      document.getElementById('btn-open-import').addEventListener('click', () => {
+        modalImport.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-import').addEventListener('click', () => {
+        modalImport.classList.add('hidden');
+      });
+
+      // インポートモーダル内タブ切替
+      const tabBulk = document.getElementById('tab-bulk');
+      const tabSingle = document.getElementById('tab-single');
+      const panelBulk = document.getElementById('panel-bulk');
+      const panelSingle = document.getElementById('panel-single');
+
+      tabBulk.addEventListener('click', () => {
+        tabBulk.className = 'py-3 border-b-2 border-blue-600 text-blue-600';
+        tabSingle.className = 'py-3 border-b-2 border-transparent text-slate-500';
+        panelBulk.classList.remove('hidden');
+        panelSingle.classList.add('hidden');
+      });
+
+      tabSingle.addEventListener('click', () => {
+        tabSingle.className = 'py-3 border-b-2 border-blue-600 text-blue-600';
+        tabBulk.className = 'py-3 border-b-2 border-transparent text-slate-500';
+        panelSingle.classList.remove('hidden');
+        panelBulk.classList.add('hidden');
+      });
+
+      // AIプロンプトコピー
+      document.getElementById('btn-copy-prompt').addEventListener('click', () => {
+        copyToClipboard(AI_EXTRACTION_PROMPT, 'AI抽出用プロンプトをコピーしました');
+      });
+
+      // 書式例入力
+      document.getElementById('btn-paste-sample').addEventListener('click', () => {
+        document.getElementById('bulk-input').value = JSON.stringify([
+          {
+            movement: "肩甲帯挙上",
+            position: "座位",
+            basicAxis: "両側の肩峰を結ぶ線",
+            movingAxis: "頭頂と肩峰を結ぶ線",
+            rom: "20°"
+          }
+        ], null, 2);
+      });
+
+      // 一括追加実行
+      document.getElementById('btn-import-append').addEventListener('click', () => {
+        try {
+          const raw = document.getElementById('bulk-input').value;
+          const newItems = parseImportData(raw);
+          cards = cards.concat(newItems);
+          saveCards();
+          document.getElementById('bulk-input').value = '';
+          modalImport.classList.add('hidden');
+          render();
+          showToast(`${newItems.length}件のカードを追加しました`);
+        } catch (err) {
+          showToast(`エラー: ${err.message}`);
+        }
+      });
+
+      // 一括上書き実行
+      document.getElementById('btn-import-overwrite').addEventListener('click', () => {
+        try {
+          const raw = document.getElementById('bulk-input').value;
+          const newItems = parseImportData(raw);
+          cards = newItems;
+          currentIndex = 0;
+          isFlipped = false;
+          saveCards();
+          document.getElementById('bulk-input').value = '';
+          modalImport.classList.add('hidden');
+          render();
+          showToast(`${newItems.length}件のデータで上書きしました`);
+        } catch (err) {
+          showToast(`エラー: ${err.message}`);
+        }
+      });
+
+      // 手動1件追加
+      panelSingle.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const newCard = {
+          id: `card-${Date.now()}`,
+          movement: document.getElementById('in-movement').value.trim(),
+          position: document.getElementById('in-position').value.trim(),
+          basicAxis: document.getElementById('in-basic').value.trim(),
+          movingAxis: document.getElementById('in-moving').value.trim(),
+          rom: document.getElementById('in-rom').value.trim(),
+          mastered: false
+        };
+        cards.push(newCard);
+        saveCards();
+        panelSingle.reset();
+        modalImport.classList.add('hidden');
+        render();
+        showToast('1件のカードを追加しました');
+      });
+
+      // 一覧モーダル開閉
+      const modalList = document.getElementById('modal-list');
+      document.getElementById('btn-open-list').addEventListener('click', () => {
+        renderCardList();
+        modalList.classList.remove('hidden');
+      });
+      document.getElementById('btn-close-list').addEventListener('click', () => {
+        modalList.classList.add('hidden');
+      });
+
+      // JSONバックアップコピー
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        const exportData = cards.map(({ movement, position, basicAxis, movingAxis, rom }) => ({
+          movement,
+          position,
+          basicAxis,
+          movingAxis,
+          rom
+        }));
+        copyToClipboard(JSON.stringify(exportData, null, 2), '全データをJSON形式でコピーしました');
+      });
+
+      // 全削除（2段階確認）
+      let clearConfirm = false;
+      let clearTimer = null;
+      const btnClearAll = document.getElementById('btn-clear-all');
+      btnClearAll.addEventListener('click', () => {
+        if (!clearConfirm) {
+          clearConfirm = true;
+          btnClearAll.textContent = '本当に削除する（再タップ）';
+          btnClearAll.className = 'px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold';
+          clearTimer = setTimeout(() => {
+            clearConfirm = false;
+            btnClearAll.textContent = '全削除';
+            btnClearAll.className = 'px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700';
+          }, 3000);
+          return;
+        }
+        clearTimeout(clearTimer);
+        clearConfirm = false;
+        btnClearAll.textContent = '全削除';
+        btnClearAll.className = 'px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700';
+        cards = [];
+        currentIndex = 0;
+        isFlipped = false;
+        saveCards();
+        renderCardList();
+        render();
+        showToast('すべてのカードを削除しました');
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
